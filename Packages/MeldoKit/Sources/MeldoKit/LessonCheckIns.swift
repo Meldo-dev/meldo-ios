@@ -135,17 +135,33 @@ public nonisolated enum LessonCheckIns: Sendable {
         var added = false
         // The notification can be answered long after it was posted: count a lesson once,
         // and don't bring back a subject deleted meanwhile.
-        guard (try? store.update { data in
-            guard !data.participation.contains(where: {
-                $0.lessonID == lesson && Calendar.current.isDate($0.recordedAt, inSameDayAs: recordedAt)
-            }) else { return }
-            let subject = UUID(uuidString: subjectID).flatMap { id in data.subjects.contains { $0.id == id } ? id : nil }
-            data.participation.append(contentsOf: (0..<count).map { i in
-                ParticipationEntry(subjectID: subject, lessonID: lesson, recordedAt: recordedAt.addingTimeInterval(TimeInterval(i)))
-            })
-            added = true
-        }) != nil, added else { return false }
+        do {
+            try store.update { data in
+                guard !data.participation.contains(where: {
+                    $0.lessonID == lesson && Calendar.current.isDate($0.recordedAt, inSameDayAs: recordedAt)
+                }) else { return }
+                let subject = UUID(uuidString: subjectID).flatMap { id in data.subjects.contains { $0.id == id } ? id : nil }
+                data.participation.append(contentsOf: (0..<count).map { i in
+                    ParticipationEntry(subjectID: subject, lessonID: lesson, recordedAt: recordedAt.addingTimeInterval(TimeInterval(i)))
+                })
+                added = true
+            }
+        } catch {
+            tellNotSaved()
+            return false
+        }
+        guard added else { return false }
         Surfaces.reload()
         return true
+    }
+
+    /// The answer could not be saved: tell the student, since the system already dismissed the question.
+    private static func tellNotSaved() {
+        let content = UNMutableNotificationContent()
+        content.title = L("Antwort nicht gespeichert")
+        content.body = L("Meldo kann deine Daten gerade nicht speichern. Öffne Meldo und trage die Meldung dort nach.")
+        content.sound = .default
+        content.threadIdentifier = "checkins"
+        UNUserNotificationCenter.app?.add(UNNotificationRequest(identifier: "\(prefix)unsaved", content: content, trigger: nil)) { _ in }
     }
 }

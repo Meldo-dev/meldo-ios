@@ -46,6 +46,15 @@ struct TaskTests {
         #expect(model.upcomingHomework(today: wednesday()).map(\.title) == ["Überfällig", "Heute"])
     }
 
+    @Test func duplicateTaskIDsDoNotCrashTheSections() {
+        let model = makeModel()
+        let task = SchoolTask(title: "Doppelt", dueDate: day(21))
+        model.mutate { $0.tasks = [task, task] }
+        #expect(model.taskSections(today: wednesday()).flatMap(\.tasks).map(\.id) == [task.id])
+        #expect(model.tasks.map(\.id) == [task.id])
+        #expect(model.tasks(dueOn: day(21)).map(\.id) == [task.id])
+    }
+
     @Test func homeworkStreakCountsOnTimeDays() {
         let model = makeModel()
         let monday = SchoolTask(title: "Mo", dueDate: day(19))

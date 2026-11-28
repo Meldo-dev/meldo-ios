@@ -211,7 +211,7 @@ struct GradeEditorView: View {
                 }
                 Section {
                     TextField(L("Titel, z. B. 1. Klausur"), text: $title)
-                    DatePicker(L("Datum"), selection: $date, displayedComponents: .date)
+                    DatePicker(L("Datum"), selection: $date, in: DS.pickableDates, displayedComponents: .date)
                     Stepper(value: $weight, in: 0.5...3, step: 0.5) {
                         LabeledContent(L("Gewicht"), value: weight.formatted(.number.precision(.fractionLength(1))))
                     }

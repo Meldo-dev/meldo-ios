@@ -53,6 +53,14 @@ struct RootView: View {
     }
 
     var body: some View {
+        if model.isStorageFrozen {
+            FrozenStorageView()
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         Group {
             if sizeClass == .regular {
                 TabView(selection: selection) {
@@ -184,10 +192,34 @@ private struct StorageBanner: View {
     var body: some View {
         Label(message, systemImage: "exclamationmark.triangle.fill")
             .font(.footnote.weight(.medium))
+            .accessibilityAddTraits(.isStaticText)
             .padding(DS.spacingM)
             .glassEffect(.regular.tint(.orange.opacity(0.3)), in: .rect(cornerRadius: DS.rowRadius))
             .padding(.horizontal, DS.spacingL)
-            .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+/// Shown instead of the app while the data file can't be read or is from a newer version.
+private struct FrozenStorageView: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmingFresh = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(L("Meldo kann deine Daten gerade nicht öffnen"), systemImage: "exclamationmark.triangle.fill")
+        } description: {
+            Text(model.storageProblem ?? "")
+        } actions: {
+            if let backup = model.recoverableBackup {
+                ShareLink(item: backup)
+                Button(L("Neu beginnen"), role: .destructive) { confirmingFresh = true }
+            }
+        }
+        .confirmationDialog(L("Mit leeren Daten neu beginnen?"), isPresented: $confirmingFresh, titleVisibility: .visible) {
+            Button(L("Neu beginnen"), role: .destructive) { model.startFresh() }
+        } message: {
+            Text(L("Die Kopie deiner Daten bleibt höchstens 30 Tage auf diesem Gerät. Sichere sie vorher über Teilen."))
+        }
     }
 }
 

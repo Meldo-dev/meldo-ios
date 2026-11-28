@@ -11,6 +11,10 @@ public final class AppModel {
     public private(set) var data: AppData
     /// User-facing problem with loading or saving, shown as a banner.
     public var storageProblem: String?
+    /// The kept copy of an unreadable data file; while set, the student can share it or start fresh.
+    public private(set) var recoverableBackup: URL?
+    /// The data file can't be read or is from a newer version, so every write is refused.
+    public private(set) var isStorageFrozen = false
     /// The first-run tour is on screen. Kept here, not in the view, so the
     /// language switch (which rebuilds the view tree) doesn't close it.
     public var showingOnboarding = false
@@ -34,7 +38,9 @@ public final class AppModel {
             data = try store?.load() ?? AppData()
         } catch {
             data = AppData()
-            storageProblem = L("Deine gespeicherten Daten konnten nicht gelesen werden. Eine Sicherungskopie wurde behalten.")
+            storageProblem = Self.problemText(for: error)
+            recoverableBackup = Self.backup(in: error)
+            isStorageFrozen = error is LocalStore.LoadError
         }
         Localization.apply(data.preferences.language)
         // An unreadable file looks empty, but its owner is not new: no tour then.
@@ -79,21 +85,28 @@ public final class AppModel {
     /// Applies a change to the latest stored data and saves it, so entries
     /// written meanwhile by a widget or notification action are kept.
     /// Feature extensions change data only through this.
-    public func mutate(_ change: (inout AppData) -> Void) {
+    /// Returns `false` when the store refused the write: nothing changed, the banner says why.
+    @discardableResult
+    public func mutate(_ change: (inout AppData) -> Void) -> Bool {
         guard let store else {
             change(&data)
-            return
+            return true
         }
         do {
             data = try store.update(change)
             storageProblem = nil
+            recoverableBackup = nil
+            isStorageFrozen = false
         } catch {
-            change(&data)
-            storageProblem = L("Änderungen konnten nicht gespeichert werden. Prüfe den freien Speicher.")
+            storageProblem = Self.problemText(for: error)
+            recoverableBackup = Self.backup(in: error)
+            isStorageFrozen = error is LocalStore.LoadError
+            return false
         }
         Surfaces.reload()
         refreshSchedules()
         changeHandlers.forEach { $0() }
+        return true
     }
 
     /// Re-plans after-lesson check-ins and the Live Activity for the latest data.
@@ -138,7 +151,36 @@ public final class AppModel {
     public func reloadFromDisk() {
         guard let store, let fresh = try? store.load() else { return }
         data = fresh
+        storageProblem = nil
+        recoverableBackup = nil
+        isStorageFrozen = false
         Localization.apply(fresh.preferences.language)
+    }
+
+    /// Replaces the unreadable data file with an empty one; the kept copy stays for 30 days.
+    public func startFresh() {
+        guard let store, (try? store.startFresh()) != nil else { return }
+        reloadFromDisk()
+        Surfaces.reload()
+        refreshSchedules()
+    }
+
+    private static func problemText(for error: any Error) -> String {
+        switch error as? LocalStore.LoadError {
+        case .newerSchema?:
+            return L("Deine Daten stammen aus einer neueren Version von Meldo. Aktualisiere die App, bevor du etwas änderst.")
+        case .unreadable(_, backup: let backup)?:
+            return backup == nil
+                ? L("Deine gespeicherten Daten sind gerade nicht lesbar. Meldo ändert nichts daran. Starte die App später neu.")
+                : L("Deine gespeicherten Daten konnten nicht gelesen werden. Meldo hat die Datei nicht verändert und eine Kopie behalten.")
+        case nil:
+            return L("Änderungen konnten nicht gespeichert werden. Prüfe den freien Speicher.")
+        }
+    }
+
+    private static func backup(in error: any Error) -> URL? {
+        if case .unreadable(_, backup: let backup)? = error as? LocalStore.LoadError { return backup }
+        return nil
     }
 
     // MARK: - Preferences
@@ -341,6 +383,8 @@ public final class AppModel {
         /// Different courses run in parallel and the student hasn't picked theirs yet:
         /// the UI asks once which one (subject ids) and remembers it.
         case needsCourse([UUID])
+        /// The store refused the write; the banner says why and nothing was recorded.
+        case notSaved
     }
 
     /// One-tap recording, auto-assigned to the current lesson when possible.
@@ -352,7 +396,7 @@ public final class AppModel {
             return .needsCourse(([lesson.subjectId] + parallel).compactMap(UUID.init(uuidString:)))
         }
         var entry: ParticipationEntry?
-        mutate { entry = MeldeEngine.recordForLesson(in: &$0, at: at, calendar: calendar) }
+        guard mutate({ entry = MeldeEngine.recordForLesson(in: &$0, at: at, calendar: calendar) }) else { return .notSaved }
         guard let entry else { return .needsSubject }
         LessonCheckIns.didRecord(entry, calendar: calendar)
         return .recorded(entry)
@@ -364,11 +408,12 @@ public final class AppModel {
     public func recordParticipation(choosingCourse subjectID: UUID, among options: [UUID], at date: Date? = nil) -> RecordOutcome {
         let at = date ?? now()
         guard let lesson = MeldeEngine.participationLesson(data, at: at, calendar: calendar) else {
-            return .recorded(recordParticipation(subjectID: subjectID, at: at))
+            guard let entry = recordParticipation(subjectID: subjectID, at: at) else { return .notSaved }
+            return .recorded(entry)
         }
         let weekday = calendar.mondayIndex(of: at)
         let names = Dictionary(data.subjects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        mutate { data in
+        let saved = mutate { data in
             var keys = Set(data.preferences.hiddenCourses)
             for option in options where option != subjectID {
                 // Same "weekday|start|subject|teacher" shape as `courseKey`; the teacher isn't known here.
@@ -377,14 +422,14 @@ public final class AppModel {
             keys = keys.filter { !$0.hasPrefix("\(weekday)|\(lesson.startMinute)|\(names[subjectID] ?? "")|") }
             data.preferences.hiddenCourses = keys.sorted()
         }
-        return recordParticipation(at: at)
+        return saved ? recordParticipation(at: at) : .notSaved
     }
 
+    /// `nil` when the store refused the write.
     @discardableResult
-    public func recordParticipation(subjectID: UUID?, at date: Date? = nil) -> ParticipationEntry {
+    public func recordParticipation(subjectID: UUID?, at date: Date? = nil) -> ParticipationEntry? {
         let entry = ParticipationEntry(subjectID: subjectID, lessonID: nil, recordedAt: date ?? now())
-        mutate { $0.participation.append(entry) }
-        return entry
+        return mutate({ $0.participation.append(entry) }) ? entry : nil
     }
 
     public func deleteParticipation(_ id: UUID) {
@@ -412,13 +457,6 @@ public final class AppModel {
 
     public func streak(asOf date: Date) -> Int {
         Int((try? participationStreak(entries: ffiEntries, timetable: ffiTimetable, today: FfiDate(date, calendar: calendar))) ?? 0)
-    }
-
-    /// Totals of the `count` weeks before the week containing `date`, oldest first.
-    public func previousWeekTotals(before date: Date, count: Int) -> [UInt32] {
-        (1...max(count, 1)).reversed().compactMap { offset in
-            calendar.date(byAdding: .weekOfYear, value: -offset, to: date).flatMap { weekSummary(containing: $0)?.total }
-        }
     }
 
     public func suggestedWeeklyGoal(asOf date: Date) -> Int? {

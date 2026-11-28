@@ -23,7 +23,11 @@ extension AppModel {
             return model
         }
         #endif
-        let model = AppModel(store: try? LocalStore.standard())
+        let store = try? LocalStore.standard()
+        let model = AppModel(store: store)
+        if store == nil {
+            model.storageProblem = L("Meldo kann den Speicher nicht öffnen. Was du jetzt einträgst, geht beim Beenden verloren.")
+        }
         MeldoFeatures.app.install(in: model)
         return model
     }
@@ -32,7 +36,7 @@ extension AppModel {
 #if DEBUG
 /// Launch options understood in UI-test mode:
 /// `-uitest-now 2026-10-19T08:10` (local time), `-uitest-seed`,
-/// `-uitest-language de|tr|en`, `-uitest-theme <AppTheme>`,
+/// `-uitest-language de|en`, `-uitest-theme <AppTheme>`,
 /// `-uitest-onboarding` (show the first-run tour; hidden otherwise so other tests start on Start).
 /// `-uitest-seed-store` (without `-uitest`) replaces the real store with the sample week so
 /// widgets can show it: for widget screenshots on a simulator only, it erases the data there.

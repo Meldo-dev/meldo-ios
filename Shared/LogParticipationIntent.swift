@@ -26,18 +26,23 @@ nonisolated struct LogParticipationIntent: AppIntent, LiveActivityIntent {
         }
         var entry: ParticipationEntry?
         var duplicate = false
-        let data = try store.update { data in
-            // A double tap on a widget, the Control or the Live Activity is one Meldung, not two.
-            // A Meldung "from the future" (clock changed, another device) is no double tap.
-            if data.participation.contains(where: { (0..<Self.doubleTap).contains(now.timeIntervalSince($0.recordedAt)) }) {
-                duplicate = true
-                return
+        let data: AppData
+        do {
+            data = try store.update { data in
+                // A double tap on a widget, the Control or the Live Activity is one Meldung, not two.
+                // A Meldung "from the future" (clock changed, another device) is no double tap.
+                if data.participation.contains(where: { (0..<Self.doubleTap).contains(now.timeIntervalSince($0.recordedAt)) }) {
+                    duplicate = true
+                    return
+                }
+                if let recorded = MeldeEngine.recordForLesson(in: &data, at: now, calendar: calendar) {
+                    entry = recorded
+                } else {
+                    data.participation.append(ParticipationEntry(subjectID: nil, lessonID: nil, recordedAt: now))
+                }
             }
-            if let recorded = MeldeEngine.recordForLesson(in: &data, at: now, calendar: calendar) {
-                entry = recorded
-            } else {
-                data.participation.append(ParticipationEntry(subjectID: nil, lessonID: nil, recordedAt: now))
-            }
+        } catch {
+            return .result(dialog: "\(L("Nicht gemeldet: Meldo kann deine Daten gerade nicht speichern. Öffne Meldo."))")
         }
         Localization.apply(data.preferences.language)
         if duplicate { return .result(dialog: "\(L("Schon gemeldet."))") }

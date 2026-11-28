@@ -22,9 +22,6 @@ public nonisolated enum AppGroup: Sendable {
         identifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }
 
-    /// For the diagnostics screen.
-    public static var allCandidates: [String] { candidates() }
-
     private static func candidates() -> [String] {
         var result: [String] = []
         if let alt = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {

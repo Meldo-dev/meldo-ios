@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Minimal Keychain wrapper for the WebUntis password. Stored only on this
+/// Minimal Keychain wrapper for the Google Drive and Teams tokens and the Drive key. Stored only on this
 /// device (not in backups or iCloud Keychain) and readable after first unlock.
 public nonisolated enum Keychain: Sendable {
     private static let service = "app.meldeplanner.webuntis"
@@ -26,6 +26,26 @@ public nonisolated enum Keychain: Sendable {
     public static func deleteAll() {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         SecItemDelete(query as CFDictionary)
+    }
+
+    /// Removes the WebUntis login. Its account names look like "server|school|user"; no other account contains a "|".
+    public static func deleteUntisSecrets() {
+        untisAccounts().forEach { delete(account: $0) }
+    }
+
+    public static var hasUntisSecrets: Bool { !untisAccounts().isEmpty }
+
+    private static func untisAccounts() -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+              let list = items as? [[String: Any]] else { return [] }
+        return list.compactMap { $0[kSecAttrAccount as String] as? String }.filter { $0.contains("|") }
     }
 
     /// Keychain items outlive the app. A fresh install (nothing connected, never run

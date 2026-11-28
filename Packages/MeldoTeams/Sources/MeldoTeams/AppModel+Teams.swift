@@ -88,7 +88,7 @@ extension AppModel {
         let calendar = calendar
         let now = currentDate
         var added = 0
-        mutate { data in
+        let saved = mutate { data in
             var seen = Set(data.tasks.compactMap(\.teamsID))
             for a in assignments where !seen.contains(a.id) && !a.title.isEmpty && !data.dismissedImports.contains("teams:\(a.id)") {
                 let subject = data.subjects.first { subject in
@@ -106,6 +106,6 @@ extension AppModel {
             }
             data.teams?.lastSync = now
         }
-        return added
+        return saved ? added : 0
     }
 }

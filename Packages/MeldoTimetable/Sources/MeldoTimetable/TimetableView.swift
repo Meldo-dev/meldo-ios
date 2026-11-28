@@ -297,7 +297,7 @@ private struct GoToDateSheet: View {
 
     var body: some View {
         NavigationStack {
-            DatePicker(L("Datum"), selection: $start, displayedComponents: .date)
+            DatePicker(L("Datum"), selection: $start, in: DS.pickableDates, displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .environment(\.locale, Localization.locale)
                 .padding()

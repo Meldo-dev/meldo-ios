@@ -13,8 +13,8 @@
       "device": "iphone",
       "image": "store-mockups/raw/de/iphone-2-timetable.png",
       "out": "iphone-02-stundenplan.png",
-      "headline": "Dein Stundenplan, *immer aktuell.*",
-      "sub": "Vertretungen und Ausfälle siehst du sofort."
+      "headline": "Dein Stundenplan, *einmal eingetragen.*",
+      "sub": "Mit A- und B-Wochen und der aktuellen Stunde im Blick."
     },
     {
       "device": "iphone",
@@ -55,8 +55,8 @@
       "device": "ipad-landscape",
       "image": "store-mockups/raw/de/ipad-2-timetable.png",
       "out": "ipad-02-stundenplan.png",
-      "headline": "Dein Stundenplan, *immer aktuell.*",
-      "sub": "Vertretungen und Ausfälle siehst du sofort."
+      "headline": "Dein Stundenplan, *einmal eingetragen.*",
+      "sub": "Mit A- und B-Wochen und der aktuellen Stunde im Blick."
     },
     {
       "device": "ipad-landscape",

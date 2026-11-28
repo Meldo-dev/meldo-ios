@@ -87,7 +87,8 @@ struct MeldenButton: View {
         }
         .sheet(isPresented: $choosingSubject) {
             SubjectPickerSheet { subjectID in
-                lastEntry = model.recordParticipation(subjectID: subjectID)
+                guard let entry = model.recordParticipation(subjectID: subjectID) else { return }
+                lastEntry = entry
                 successCount += 1
                 announce()
             }
@@ -126,7 +127,7 @@ struct MeldenButton: View {
 
     private func undo(_ entry: ParticipationEntry) {
         model.deleteParticipation(entry.id)
-        lastEntry = nil
+        if !model.data.participation.contains(where: { $0.id == entry.id }) { lastEntry = nil }
     }
 
     /// VoiceOver hears which lesson got the Meldung without finding the button again.
@@ -144,6 +145,8 @@ struct MeldenButton: View {
             choosingSubject = true
         case .needsCourse(let options):
             courseOptions = options
+        case .notSaved:
+            break
         }
     }
 

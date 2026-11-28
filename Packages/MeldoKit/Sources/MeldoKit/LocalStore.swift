@@ -74,9 +74,36 @@ public nonisolated struct LocalStore: Sendable {
     }
 
     public func load() throws(LoadError) -> AppData {
-        var result: Result<AppData, LoadError> = .success(AppData())
-        coordinate(writing: false) { url in result = Self.read(url) }
+        var result: Result<AppData, LoadError> = .failure(.unreadable(underlying: CocoaError(.fileReadUnknown), backup: nil))
+        if let error = coordinate(writing: false, { url in result = Self.read(url) }) {
+            throw LoadError.unreadable(underlying: error, backup: nil)
+        }
         return try result.get()
+    }
+
+    /// The newest copy kept from an unreadable `data.json`, if there is one.
+    public func latestBackup() -> URL? {
+        let folder = url.deletingLastPathComponent()
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files
+            .filter { $0.lastPathComponent.hasPrefix("data-unreadable-") }
+            .max { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Replaces an unreadable file with an empty one. Refuses when the file is readable now,
+    /// has a newer schema, or no kept copy holds exactly its bytes, so nothing is lost.
+    public func startFresh() throws {
+        var outcome: Result<Void, any Error> = .failure(CocoaError(.fileWriteUnknown))
+        let failure = coordinate(writing: true) { url in
+            guard case .failure(.unreadable(_, let backup?)) = Self.read(url),
+                  let current = try? Data(contentsOf: url),
+                  (try? Data(contentsOf: backup)) == current else {
+                return
+            }
+            outcome = Result { try Self.write(AppData(), to: url) }
+        }
+        if let failure { outcome = .failure(failure) }
+        try outcome.get()
     }
 
     /// Reads the latest file, applies `change` and writes it back, all under
@@ -86,15 +113,12 @@ public nonisolated struct LocalStore: Sendable {
     @discardableResult
     public func update(stamping: Bool = true, _ change: (inout AppData) -> Void) throws -> AppData {
         var outcome: Result<AppData, any Error> = .failure(CocoaError(.fileWriteUnknown))
-        coordinate(writing: true) { url in
+        let failure = coordinate(writing: true) { url in
             do {
                 var data: AppData
                 switch Self.read(url) {
                 case .success(let current): data = current
-                // Corrupt and safely backed up by `read`: start fresh rather than blocking every save.
-                // Without a backup (e.g. the file is locked before the first unlock) nothing is overwritten.
-                case .failure(.unreadable(_, backup: .some)): data = AppData()
-                // Never overwrite data written by a newer app version.
+                // An unreadable file or one from a newer app version is never overwritten here.
                 case .failure(let error): throw error
                 }
                 let before = data
@@ -106,19 +130,22 @@ public nonisolated struct LocalStore: Sendable {
                 outcome = .failure(error)
             }
         }
+        if let failure { outcome = .failure(failure) }
         return try outcome.get()
     }
 
     /// Overwrites the file. Only for tests and recovery; normal code uses `update`.
     public func save(_ appData: AppData) throws {
-        var outcome: Result<Void, any Error> = .success(())
-        coordinate(writing: true) { url in
+        var outcome: Result<Void, any Error> = .failure(CocoaError(.fileWriteUnknown))
+        let failure = coordinate(writing: true) { url in
             outcome = Result { try Self.write(appData, to: url) }
         }
+        if let failure { outcome = .failure(failure) }
         try outcome.get()
     }
 
-    private func coordinate(writing: Bool, _ body: (URL) -> Void) {
+    /// Runs `body` under the file coordinator; returns the coordinator's error when `body` did not run.
+    private func coordinate(writing: Bool, _ body: (URL) -> Void) -> NSError? {
         let coordinator = NSFileCoordinator()
         var error: NSError?
         if writing {
@@ -126,6 +153,7 @@ public nonisolated struct LocalStore: Sendable {
         } else {
             coordinator.coordinate(readingItemAt: url, options: [], error: &error, byAccessor: body)
         }
+        return error
     }
 
     private static func read(_ url: URL) -> Result<AppData, LoadError> {
@@ -149,7 +177,7 @@ public nonisolated struct LocalStore: Sendable {
             return .success(decoded)
         } catch {
             // Keep the unreadable file instead of overwriting the student's data.
-            return .failure(.unreadable(underlying: error, backup: backupCorruptFile(url)))
+            return .failure(.unreadable(underlying: error, backup: backupCorruptFile(url, raw: raw)))
         }
     }
 
@@ -158,7 +186,12 @@ public nonisolated struct LocalStore: Sendable {
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    private static func backupCorruptFile(_ url: URL) -> URL? {
+    private static func backupCorruptFile(_ url: URL, raw: Data) -> URL? {
+        let folder = url.deletingLastPathComponent()
+        let existing = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        if let same = existing.first(where: { $0.lastPathComponent.hasPrefix("data-unreadable-") && (try? Data(contentsOf: $0)) == raw }) {
+            return same
+        }
         let stamp = Int(Date().timeIntervalSince1970)
         let backup = url.deletingLastPathComponent().appending(path: "data-unreadable-\(stamp).json")
         return (try? FileManager.default.copyItem(at: url, to: backup)) != nil ? backup : nil

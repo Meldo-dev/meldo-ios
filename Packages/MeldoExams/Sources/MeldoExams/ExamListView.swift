@@ -277,7 +277,7 @@ struct ExamEditorView: View {
                             Label(subject.name, systemImage: subject.symbolName).tag(UUID?.some(subject.id))
                         }
                     }
-                    DatePicker(L("Datum"), selection: $date, displayedComponents: .date)
+                    DatePicker(L("Datum"), selection: $date, in: DS.pickableDates, displayedComponents: .date)
                 }
                 Section {
                     TextField(L("Note, z. B. 2- oder 11 P."), text: $grade)

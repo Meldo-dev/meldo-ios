@@ -84,11 +84,11 @@ struct AppModelTests {
         #expect(second.subjectID == ethics.id)
     }
 
-    @Test func outsideLessonsAsksForSubject() {
+    @Test func outsideLessonsAsksForSubject() throws {
         let model = makeModel(at: monday(13, 0))
         let (math, _) = addMathMonday(model)
         #expect(model.recordParticipation() == .needsSubject)
-        let entry = model.recordParticipation(subjectID: math.id)
+        let entry = try #require(model.recordParticipation(subjectID: math.id))
         #expect(model.entries(on: monday(13, 0)).map(\.id) == [entry.id])
     }
 
@@ -138,6 +138,44 @@ struct AppModelTests {
         #expect(model.storageProblem != nil)
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
         #expect(files.contains { $0.hasPrefix("data-unreadable-") })
+    }
+
+    @Test func unreadableFileStaysUntilTheStudentStartsFresh() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "melde-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "data.json")
+        try Data("not json".utf8).write(to: url)
+
+        let model = makeModel(at: monday(8, 0), store: LocalStore(url: url))
+        model.setWeeklyGoal(5)
+        #expect(try Data(contentsOf: url) == Data("not json".utf8))
+        #expect(model.storageProblem != nil)
+        #expect(model.recoverableBackup != nil)
+
+        model.startFresh()
+        #expect(model.storageProblem == nil)
+        #expect(model.recoverableBackup == nil)
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        #expect(files.contains { $0.hasPrefix("data-unreadable-") })
+        model.setWeeklyGoal(5)
+        #expect(model.preferences.weeklyGoal == 5)
+        let saved = try Data(contentsOf: url)
+        #expect(throws: (any Error).self) { try LocalStore(url: url).startFresh() }
+        #expect(try Data(contentsOf: url) == saved)
+    }
+
+    @Test func refusedWriteChangesNothingAndReportsFailure() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "melde-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "data.json")
+        try Data("not json".utf8).write(to: url)
+
+        let model = makeModel(at: monday(13, 0), store: LocalStore(url: url))
+        #expect(model.recordParticipation(subjectID: nil) == nil)
+        #expect(model.data.participation.isEmpty)
+        #expect(model.storageProblem != nil)
     }
 
     @Test func weekParityFollowsReference() {

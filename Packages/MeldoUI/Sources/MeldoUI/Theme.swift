@@ -12,6 +12,13 @@ public enum DS: Sendable {
     public static let cardRadius: CGFloat = 24
     public static let rowRadius: CGFloat = 16
 
+    /// Dates a picker offers: the core rejects years outside 1900 to 2200, which would blank the lists.
+    public static var pickableDates: ClosedRange<Date> {
+        let year: TimeInterval = 366 * 24 * 3600
+        let now = Date()
+        return now.addingTimeInterval(-5 * year)...now.addingTimeInterval(10 * year)
+    }
+
     /// Curated SF Symbols for subjects.
     public static let subjectSymbols = [
         "book.closed", "function", "x.squareroot", "globe.europe.africa", "atom",

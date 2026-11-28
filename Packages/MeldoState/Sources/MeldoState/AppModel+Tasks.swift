@@ -11,7 +11,11 @@ extension AppModel {
         public var id: String { "\(group)" }
     }
 
-    public var tasks: [SchoolTask] { data.tasks }
+    /// The tasks to show; of two with the same id (a damaged or merged file) the first one counts.
+    public var tasks: [SchoolTask] {
+        var seen = Set<UUID>()
+        return data.tasks.filter { seen.insert($0.id).inserted }
+    }
 
     public func task(_ id: UUID) -> SchoolTask? {
         data.tasks.first { $0.id == id }
@@ -23,24 +27,26 @@ extension AppModel {
         guard !task.title.isEmpty else { return }
         task.dueDate = task.dueDate.map { calendar.startOfDay(for: $0) }
         task.updatedAt = currentDate
-        mutate { data in
+        let saved = mutate { data in
             if let i = data.tasks.firstIndex(where: { $0.id == task.id }) {
                 data.tasks[i] = task
             } else {
                 data.tasks.append(task)
             }
         }
+        guard saved else { return }
         Reminders.schedule(task, subjectName: subject(task.subjectID)?.name)
     }
 
     public func deleteTask(_ id: UUID) {
-        mutate { data in
+        let saved = mutate { data in
             if let task = data.tasks.first(where: { $0.id == id }) {
                 if let untisID = task.untisID { data.dismissedImports.insert("untis:\(untisID)") }
                 if let teamsID = task.teamsID { data.dismissedImports.insert("teams:\(teamsID)") }
             }
             data.tasks.removeAll { $0.id == id }
         }
+        guard saved else { return }
         Reminders.cancel(taskID: id)
     }
 
@@ -63,20 +69,25 @@ extension AppModel {
         }
         // Reopening takes back the next instance it created, unless the student already finished it.
         let undone = original.isDone ? tasks.filter { $0.spawnedFrom == id && !$0.isDone }.map(\.id) : []
-        mutate { data in
+        let saved = mutate { data in
             guard let i = data.tasks.firstIndex(where: { $0.id == id }) else { return }
             data.tasks[i].completedAt = original.isDone ? nil : now
             data.tasks[i].updatedAt = now
             data.tasks.removeAll { undone.contains($0.id) }
             if let next, !data.tasks.contains(where: { $0.spawnedFrom == id }) { data.tasks.append(next) }
         }
+        guard saved else { return }
         undone.forEach { Reminders.cancel(taskID: $0) }
         if original.isDone {
-            Reminders.schedule(original, subjectName: subject(original.subjectID)?.name)
+            var reopened = original
+            reopened.completedAt = nil
+            Reminders.schedule(reopened, subjectName: subject(original.subjectID)?.name)
         } else {
             Reminders.cancel(taskID: id)
         }
-        if let next { Reminders.schedule(next, subjectName: subject(next.subjectID)?.name) }
+        if let next, data.tasks.contains(where: { $0.id == next.id }) {
+            Reminders.schedule(next, subjectName: subject(next.subjectID)?.name)
+        }
     }
 
     /// Keeps a reminder at the same offset from the due date for the next instance.
@@ -86,7 +97,7 @@ extension AppModel {
     }
 
     public func taskSections(today: Date, kind: TaskKind? = nil) -> [TaskSection] {
-        let filtered = data.tasks.filter { kind == nil || $0.kind == kind }
+        let filtered = tasks.filter { kind == nil || $0.kind == kind }
         let byID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id.uuidString, $0) })
         let sections = (try? tasksGrouped(tasks: filtered.map(ffiTask), today: FfiDate(today, calendar: calendar))) ?? []
         return sections.map { section in
@@ -107,18 +118,6 @@ extension AppModel {
         Int((try? tasksHomeworkStreak(tasks: data.tasks.map(ffiTask), today: FfiDate(date, calendar: calendar))) ?? 0)
     }
 
-    /// Share of this week's homework done on time, `nil` if none was due yet.
-    public func homeworkOnTimeRate(weekContaining date: Date) -> Double? {
-        guard let week = calendar.dateInterval(of: .weekOfYear, for: date),
-              let lastDay = calendar.date(byAdding: .day, value: 6, to: week.start) else { return nil }
-        let last = min(lastDay, date)
-        return try? tasksOnTimeRate(
-            tasks: data.tasks.map(ffiTask),
-            first: FfiDate(week.start, calendar: calendar),
-            last: FfiDate(last, calendar: calendar)
-        )
-    }
-
     /// The subject's next lesson day after `date`: the usual due date for homework.
     public func nextLessonDay(for subjectID: UUID, after date: Date) -> Date? {
         let result = try? tasksNextLessonDate(
@@ -129,7 +128,7 @@ extension AppModel {
     }
 
     public func tasks(dueOn date: Date) -> [SchoolTask] {
-        data.tasks.filter { $0.dueDate.map { calendar.isDate($0, inSameDayAs: date) } ?? false }
+        tasks.filter { $0.dueDate.map { calendar.isDate($0, inSameDayAs: date) } ?? false }
     }
 
     private func ffiTask(_ t: SchoolTask) -> FfiTask {

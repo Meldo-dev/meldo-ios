@@ -63,11 +63,12 @@ struct MeldePlannerApp: App {
                     model.reloadFromDisk()
                 }
                 // While the app is open: other devices' changes and Teams updates arrive within half a minute.
-                .task {
+                .task(id: scenePhase) {
                     BackgroundRefresh.model = model
+                    guard scenePhase == .active else { return }
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .seconds(30))
-                        guard scenePhase == .active else { continue }
+                        guard !Task.isCancelled else { return }
                         await MeldoFeatures.app.refresh(model, reason: .periodic)
                     }
                 }

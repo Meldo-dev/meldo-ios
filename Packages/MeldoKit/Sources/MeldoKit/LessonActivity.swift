@@ -66,7 +66,8 @@ public nonisolated enum LessonActivity: Sendable {
         )
         let day = calendar.startOfDay(for: now)
         guard let start = calendar.date(minuteOfDay: Int(current.startMinute), on: day),
-              let end = calendar.date(minuteOfDay: Int(current.endMinute), on: day) else { return }
+              let end = calendar.date(minuteOfDay: Int(current.endMinute), on: day),
+              end > start else { return }
         let content = ActivityContent(state: state, staleDate: end)
         if let running = Activity<LessonActivityAttributes>.activities.first(where: { $0.attributes.lessonID == current.lessonId }) {
             await running.update(content)
@@ -102,7 +103,8 @@ extension LessonActivity {
                 ?? MeldeEngine.nextLesson(data, after: now, calendar: calendar),
               let day = lesson.date.date(in: calendar),
               let start = calendar.date(minuteOfDay: Int(lesson.startMinute), on: day),
-              let end = calendar.date(minuteOfDay: Int(lesson.endMinute), on: day)
+              let end = calendar.date(minuteOfDay: Int(lesson.endMinute), on: day),
+              end > start
         else { return .noLessons }
         let subject = MeldeEngine.subject(data, id: lesson.subjectId)
         let attributes = LessonActivityAttributes(

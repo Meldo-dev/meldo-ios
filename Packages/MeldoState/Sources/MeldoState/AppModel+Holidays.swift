@@ -20,14 +20,6 @@ extension AppModel {
             calendar.startOfDay(for: $0.firstDay) <= sunday && monday <= calendar.startOfDay(for: $0.lastDay)
         }
     }
-
-    /// Holidays that haven't ended yet, soonest first.
-    public func upcomingHolidays(from date: Date) -> [Holiday] {
-        let day = calendar.startOfDay(for: date)
-        return data.holidays
-            .filter { calendar.startOfDay(for: $0.lastDay) >= day }
-            .sorted { $0.firstDay < $1.firstDay }
-    }
 }
 
 public enum HolidayText: Sendable {

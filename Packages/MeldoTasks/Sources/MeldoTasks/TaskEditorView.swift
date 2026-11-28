@@ -46,7 +46,7 @@ struct TaskEditorView: View {
                 Section {
                     Toggle(L("Fällig am"), isOn: $hasDue.animation())
                     if hasDue {
-                        DatePicker(L("Datum"), selection: dueBinding, displayedComponents: .date)
+                        DatePicker(L("Datum"), selection: dueBinding, in: DS.pickableDates, displayedComponents: .date)
                         if let subjectID = draft.subjectID,
                            let nextLesson = model.nextLessonDay(for: subjectID, after: model.currentDate) {
                             Button {
@@ -79,7 +79,7 @@ struct TaskEditorView: View {
                             }
                         }
                     if hasReminder {
-                        DatePicker(L("Um"), selection: reminderBinding)
+                        DatePicker(L("Um"), selection: reminderBinding, in: DS.pickableDates)
                     }
                 } footer: {
                     if notificationsDenied {

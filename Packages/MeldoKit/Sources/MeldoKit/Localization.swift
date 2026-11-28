@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// In-app language switching (German default, Turkish, English).
+/// In-app language switching (German default, English).
 ///
 /// Strings live in Localizable.xcstrings with German source keys. Lookups go
 /// through the selected language's .lproj bundle, so the app language can
@@ -30,12 +30,6 @@ public nonisolated enum Localization: Sendable {
         let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj")
         state.withLock { $0 = State(bundlePath: path, locale: Locale(identifier: language.rawValue)) }
     }
-}
-
-/// Always German, whatever the app language: for documents that go to a German school.
-public nonisolated func LGerman(_ key: String.LocalizationValue) -> String {
-    let bundle = Bundle.main.path(forResource: AppLanguage.german.rawValue, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
-    return String(localized: key, bundle: bundle, locale: Locale(identifier: AppLanguage.german.rawValue))
 }
 
 /// Localized string in the app language.
